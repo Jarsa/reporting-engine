@@ -50,7 +50,7 @@
                         <button
                             class="oe_stat_button"
                             name="%(base_comment_template_preview_action)d"
-                            icon="fa-search-plus"
+                            icon="zoom_in"
                             string="Preview"
                             type="action"
                             target="new"
