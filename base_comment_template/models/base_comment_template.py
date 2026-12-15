@@ -59,6 +59,8 @@ class BaseCommentTemplate(models.Model):
         help="This comment template will be available on this models. "
         "You can see here only models allowed to set the coment template.",
         search="_search_model_ids",
+        # Users without access to ir.model must be able to search on this field
+        bypass_search_access=True,
     )
     domain = fields.Char(
         string="Filter Domain",
@@ -133,10 +135,23 @@ class BaseCommentTemplate(models.Model):
             rec.display_name = name
 
     def _search_model_ids(self, operator, value):
-        # We cannot use model_ids.model in search() method to avoid access errors
-        allowed_items = (
+        # The ORM handles 'not in' and 'not any' by negating the positive result
+        if operator not in ("in", "any", "any!"):
+            return NotImplemented
+        if isinstance(value, str):  # direct call from the comment.template mixin
+            value = [value]
+        ir_model = self.env["ir.model"].sudo()
+        if operator == "in":
+            names = {v for v in value if isinstance(v, str)}
+            ids = [v for v in value if v and not isinstance(v, str)]
+            names.update(ir_model.browse(ids).exists().mapped("model"))
+        else:
+            names = set(ir_model.search(value).mapped("model"))
+        # Match exact model names: "sale.order" must not match "sale.order.line"
+        templates = (
             self.sudo()
+            .with_context(active_test=False)
             .search([])
-            .filtered(lambda x: value in x.model_ids.mapped("model"))
+            .filtered(lambda t: names.intersection(t.models.split(",")))
         )
-        return [("id", "in", allowed_items.ids)]
+        return [("id", "in", templates.ids)]

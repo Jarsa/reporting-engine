@@ -215,3 +215,73 @@ class TestCommentTemplate(common.TransactionCase):
         self.assertTrue(
             "base_comment_template_ids" in self.env["res.partner"]._commercial_fields()
         )
+
+    def test_search_model_ids(self):
+        template_obj = self.env["base.comment.template"]
+        templates = self.before_template_id | self.after_template_id
+        model = self.test_user_obj
+        self.assertEqual(
+            template_obj.search([("model_ids", "=", model.model)]), templates
+        )
+        self.assertEqual(
+            template_obj.search([("model_ids", "in", model.ids)]), templates
+        )
+        self.assertEqual(
+            template_obj.search([("model_ids", "any", [("model", "=", model.model)])]),
+            templates,
+        )
+        self.assertEqual(
+            template_obj.search([("model_ids", "not in", model.ids)]),
+            template_obj.search([]) - templates,
+        )
+        self.assertEqual(
+            template_obj.search([("model_ids", "!=", model.model)]),
+            template_obj.search([]) - templates,
+        )
+        self.assertFalse(template_obj.search([("model_ids", "in", [999999])]))
+
+    def test_search_model_ids_multi_model(self):
+        category_model = self.env.ref("base.model_res_partner_category")
+        category_model.is_comment_template = True
+        template = self.env["base.comment.template"].create(
+            {
+                "name": "Multi-model template",
+                "text": "Text",
+                "models": f"{self.test_user_obj.model},{category_model.model}",
+            }
+        )
+        template_obj = self.env["base.comment.template"]
+        for model in (self.test_user_obj, category_model):
+            self.assertIn(
+                template, template_obj.search([("model_ids", "=", model.model)])
+            )
+
+    def test_search_model_ids_direct_call(self):
+        # The comment.template mixin calls the search method with a model name
+        template_obj = self.env["base.comment.template"]
+        domain = template_obj._search_model_ids("in", self.test_user_obj.model)
+        self.assertEqual(
+            template_obj.search(domain),
+            self.before_template_id | self.after_template_id,
+        )
+        # Exact match on model names, not substrings
+        self.assertFalse(
+            template_obj.search(template_obj._search_model_ids("in", "test.res"))
+        )
+
+    def test_search_model_ids_without_ir_model_access(self):
+        user = common.new_test_user(
+            self.env,
+            login="comment_template_user",
+            # base.comment.template is only readable by base.group_no_one
+            groups="base.group_user,base.group_no_one",
+            company_id=self.company.id,
+            company_ids=[Command.set(self.company.ids)],
+        )
+        self.assertFalse(self.env["ir.model"].with_user(user).has_access("read"))
+        self.assertEqual(
+            self.env["base.comment.template"]
+            .with_user(user)
+            .search([("model_ids", "=", self.test_user_obj.model)]),
+            self.before_template_id | self.after_template_id,
+        )
